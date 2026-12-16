@@ -35,12 +35,14 @@
     <div class="btns">
       <button id="sndBtn" class="snd-need" onclick="toggleSound()">Enable Buzzer Sound</button>
       <button onclick="testClip('no_tablets')">Test No Tablets</button>
+      <button onclick="testClip('box1_low')">Test Box 1 Low</button>
       <button onclick="testClip('box2_low')">Test Box 2 Low</button>
       <button onclick="testClip('box3_low')">Test Box 3 Low</button>
     </div>
   </header>
 
   <audio id="noTabletAudio" src="no_tablets.m4a" preload="auto"></audio>
+  <audio id="box1LowAudio" src="box1_low.m4a" preload="auto"></audio>
   <audio id="box2LowAudio" src="box2_low.m4a" preload="auto"></audio>
   <audio id="box3LowAudio" src="box3_low.m4a" preload="auto"></audio>
 
@@ -89,6 +91,7 @@ let lastBeepMs = 0;
 let voiceUnlocked = false;
 const voiceClips = {
   no_tablets: { el: document.getElementById('noTabletAudio'), lastEndedMs: 0, label: 'NO TABLETS - ALL BOXES EMPTY!', pill: 'NO TABLETS ALERT' },
+  box1_low:   { el: document.getElementById('box1LowAudio'),  lastEndedMs: 0, label: 'BOX 1 TABLET LOW | CHECK TABLET', pill: 'BOX 1 TABLET LOW' },
   box2_low:   { el: document.getElementById('box2LowAudio'),  lastEndedMs: 0, label: 'BOX 2 TABLET LOW | CHECK TABLET', pill: 'BOX 2 TABLET LOW' },
   box3_low:   { el: document.getElementById('box3LowAudio'),  lastEndedMs: 0, label: 'BOX 3 TABLET LOW | CHECK TABLET', pill: 'BOX 3 TABLET LOW' }
 };
@@ -138,8 +141,9 @@ function isBoxLowState(d, boxNum){
 
 function getActiveVoiceKey(d){
   if (isNoTabletsState(d)) return 'no_tablets';
-  if (isBoxLowState(d, 2)) return 'box2_low';
-  if (isBoxLowState(d, 3)) return 'box3_low';
+  for (const n of [1, 2, 3]) {
+    if (isBoxLowState(d, n)) return 'box' + n + '_low';
+  }
   return null;
 }
 
@@ -439,10 +443,13 @@ function startMqtt(){
         const upper = text.toUpperCase();
         if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
           if (soundEnabled) playClip('no_tablets');
-        } else if (upper.includes('BOX 2 TABLET LOW') && upper.includes('CHECK TABLET')) {
-          if (soundEnabled) playClip('box2_low');
-        } else if (upper.includes('BOX 3 TABLET LOW') && upper.includes('CHECK TABLET')) {
-          if (soundEnabled) playClip('box3_low');
+        } else {
+          for (const n of [1, 2, 3]) {
+            if (upper.includes('BOX ' + n + ' TABLET LOW') && upper.includes('CHECK TABLET')) {
+              if (soundEnabled) playClip('box' + n + '_low');
+              break;
+            }
+          }
         }
       }
     }
