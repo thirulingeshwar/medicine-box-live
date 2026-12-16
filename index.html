@@ -34,9 +34,11 @@
     <h1>Smart Medicine Box — Live Data</h1>
     <div class="btns">
       <button id="sndBtn" class="snd-need" onclick="toggleSound()">Enable Buzzer Sound</button>
-      <button onclick="testBuzzer()">Test Buzzer</button>
+      <button onclick="testBuzzer()">Test Voice Alert</button>
     </div>
   </header>
+
+  <audio id="noTabletAudio" src="no_tablets.m4a" preload="auto"></audio>
 
   <div class="status-bar">
     <span class="pill">Cloud Link: <b id="cloud" class="warn">Connecting...</b></span>
@@ -78,6 +80,54 @@ let audioCtx = null;
 let soundEnabled = false;
 let userMuted = false;
 let lastBeepMs = 0;
+let lastVoiceEndedMs = 0;
+let voiceUnlocked = false;
+const noTabletAudio = document.getElementById('noTabletAudio');
+if (noTabletAudio) {
+  noTabletAudio.addEventListener('ended', () => { lastVoiceEndedMs = Date.now(); });
+}
+
+function isNoTabletsState(d){
+  if (!d) return false;
+  const l1 = (d.lcd1 || '').toUpperCase();
+  const l2 = (d.lcd2 || '').toUpperCase();
+  return !!d.noTabletsAlarm || (l1.includes('NO TABLETS') && l2.includes('ALL BOXES EMPTY'));
+}
+
+function unlockVoiceElement(){
+  if (!noTabletAudio || voiceUnlocked) return;
+  try {
+    noTabletAudio.muted = true;
+    const p = noTabletAudio.play();
+    if (p && p.then) {
+      p.then(() => {
+        noTabletAudio.pause();
+        noTabletAudio.currentTime = 0;
+        noTabletAudio.muted = false;
+        voiceUnlocked = true;
+      }).catch(() => { noTabletAudio.muted = false; });
+    }
+  } catch(e) { noTabletAudio.muted = false; }
+}
+
+function stopVoiceAlert(){
+  if (!noTabletAudio) return;
+  if (!noTabletAudio.paused) {
+    noTabletAudio.pause();
+    noTabletAudio.currentTime = 0;
+  }
+}
+
+function playVoiceAlert(){
+  if (!soundEnabled || !noTabletAudio) return;
+  if (!noTabletAudio.paused && !noTabletAudio.ended) return;
+  if (Date.now() - lastVoiceEndedMs < 800) return;
+  try {
+    noTabletAudio.muted = false;
+    noTabletAudio.currentTime = 0;
+    noTabletAudio.play().catch(() => {});
+  } catch(e) {}
+}
 
 function loadFallbackMqtt(){
   const s = document.createElement('script');
@@ -108,20 +158,24 @@ function updateSoundBtn(){
 
 function tryUnlockAudio(fromGesture){
   const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  if (!audioCtx) audioCtx = new AC();
-  if (audioCtx.state === 'running') {
+  if (AC) {
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'running') {
+      soundEnabled = true;
+      updateSoundBtn();
+    } else if (fromGesture || audioCtx.state === 'suspended') {
+      audioCtx.resume().then(() => {
+        if (audioCtx.state === 'running' && !userMuted) {
+          soundEnabled = true;
+          updateSoundBtn();
+        }
+      }).catch(() => {});
+    }
+  }
+  if (fromGesture) {
+    unlockVoiceElement();
     soundEnabled = true;
     updateSoundBtn();
-    return;
-  }
-  if (fromGesture || audioCtx.state === 'suspended') {
-    audioCtx.resume().then(() => {
-      if (audioCtx.state === 'running' && !userMuted) {
-        soundEnabled = true;
-        updateSoundBtn();
-      }
-    }).catch(() => {});
   }
 }
 
@@ -131,10 +185,11 @@ function toggleSound(){
   if (!soundEnabled) {
     userMuted = false;
     tryUnlockAudio(true);
-    setTimeout(() => playDoubleBeep(2200), 50);
+    if (isNoTabletsState(lastState)) playVoiceAlert();
   } else {
     soundEnabled = false;
     userMuted = true;
+    stopVoiceAlert();
     updateSoundBtn();
   }
 }
@@ -142,17 +197,17 @@ function toggleSound(){
 function enableFromBanner(){
   userMuted = false;
   tryUnlockAudio(true);
-  setTimeout(() => playDoubleBeep(2200), 50);
+  if (isNoTabletsState(lastState)) playVoiceAlert();
 }
 
 function testBuzzer(){
   userMuted = false;
   tryUnlockAudio(true);
-  setTimeout(() => {
-    soundEnabled = true;
-    updateSoundBtn();
-    playDoubleBeep(2200);
-  }, 60);
+  if (noTabletAudio) {
+    noTabletAudio.muted = false;
+    noTabletAudio.currentTime = 0;
+    noTabletAudio.play().catch(() => {});
+  }
 }
 
 ['pointerdown','keydown'].forEach(evt => {
@@ -209,7 +264,7 @@ function renderState(d){
   document.getElementById('espState').className = 'ok';
   document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
 
-  const noTablet = !!d.noTabletsAlarm;
+  const noTablet = isNoTabletsState(d);
   const hwBuzzer = !!d.buzzer;
   const buzText = d.webBuzzerText || 'BUZZER OFF';
 
@@ -220,10 +275,12 @@ function renderState(d){
   if (noTablet || hwBuzzer) {
     alertBanner.style.display = 'flex';
     okBanner.style.display = 'none';
-    document.getElementById('alertText').textContent = noTablet ? 'NO TABLETS - ALL BOXES EMPTY! (BUZZER ON)' : buzText;
+    document.getElementById('alertText').textContent = noTablet ? 'NO TABLETS - ALL BOXES EMPTY! (PLAYING VOICE ALERT)' : buzText;
     buzzerPill.textContent = buzText;
     buzzerPill.className = 'bad';
+    if (noTablet && soundEnabled) playVoiceAlert();
   } else {
+    stopVoiceAlert();
     alertBanner.style.display = 'none';
     okBanner.style.display = 'flex';
     document.getElementById('okText').textContent = buzText;
@@ -298,18 +355,29 @@ function startMqtt(){
       } catch(e) {}
     } else if (topic === TOPIC_LOG) {
       appendLog(text);
+      const upper = text.toUpperCase();
+      if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
+        if (soundEnabled) playVoiceAlert();
+      } else if (upper.includes('TABLET_PRESENT')) {
+        stopVoiceAlert();
+      }
     }
   });
 }
 
 setInterval(() => {
   if (!lastState) return;
-  const active = !!lastState.noTabletsAlarm || !!lastState.buzzer;
-  if (active && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
-    lastBeepMs = Date.now();
-    playDoubleBeep(lastState.noTabletsAlarm ? 2200 : 1600);
+  const noTablet = isNoTabletsState(lastState);
+  if (noTablet) {
+    if (soundEnabled) playVoiceAlert();
+  } else {
+    stopVoiceAlert();
+    if (lastState.buzzer && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
+      lastBeepMs = Date.now();
+      playDoubleBeep(1600);
+    }
   }
-}, 300);
+}, 400);
 
 window.addEventListener('load', () => {
   if (typeof mqtt !== 'undefined') startMqtt();
