@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Medicine Box Live Data (ESP-12E)</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--border:#334155;--text:#f1f5f9;--muted:#94a3b8;--green:#22c55e;--red:#ef4444;--amber:#f59e0b;--blue:#38bdf8;}
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;}
+  body{background:var(--bg);color:var(--text);padding:16px;max-width:960px;margin:0 auto;}
+  header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--border);margin-bottom:14px;}
+  h1{font-size:1.25rem;color:var(--blue);}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;}
+  button{background:#334155;color:#fff;border:none;border-radius:6px;padding:7px 12px;cursor:pointer;font-size:.82rem;font-weight:600;}
+  button:hover{background:#475569;}
+  .snd-on{background:#15803d;} .snd-need{background:#d97706;} .snd-muted{background:#991b1b;}
+  .status-bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;font-size:.82rem;}
+  .pill{background:var(--card);border:1px solid var(--border);padding:5px 10px;border-radius:999px;color:var(--muted);}
+  .pill b{color:var(--text);}
+  .ok{color:var(--green)!important;} .warn{color:var(--amber)!important;} .bad{color:var(--red)!important;}
+  .banner{padding:11px 14px;border-radius:10px;margin-bottom:14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+  .banner-ok{background:rgba(34,197,94,.16);border:2px solid var(--green);color:#bbf7d0;}
+  .banner-alert{background:rgba(239,68,68,.22);border:2px solid var(--red);color:#fecaca;display:none;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px;}
+  .card h2{font-size:.95rem;color:var(--blue);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;}
+  pre{background:#020617;border:1px solid var(--border);border-radius:8px;padding:12px;font-family:Consolas,monospace;font-size:.86rem;line-height:1.55;white-space:pre-wrap;word-break:break-word;color:#e2e8f0;}
+  .logs{height:280px;overflow-y:auto;background:#020617;border:1px solid var(--border);border-radius:8px;padding:10px;font-family:Consolas,monospace;font-size:.82rem;line-height:1.5;}
+  .log-line{border-bottom:1px dashed rgba(51,65,85,.45);padding:2px 0;}
+  .ts{color:var(--blue);margin-right:8px;}
+</style>
+</head>
+<body>
+  <header>
+    <h1>Smart Medicine Box — Live Data</h1>
+    <div class="btns">
+      <button id="sndBtn" class="snd-need" onclick="toggleSound()">Enable Buzzer Sound</button>
+      <button onclick="testBuzzer()">Test Buzzer</button>
+    </div>
+  </header>
+
+  <div class="status-bar">
+    <span class="pill">Cloud Link: <b id="cloud" class="warn">Connecting...</b></span>
+    <span class="pill">ESP-12E: <b id="espState" class="warn">Waiting...</b></span>
+    <span class="pill">Last Update: <b id="lastUpdate">-</b></span>
+    <span class="pill">Buzzer: <b id="buzzerPill" class="ok">BUZZER OFF</b></span>
+  </div>
+
+  <div class="banner banner-alert" id="alertBanner">
+    <span id="alertText">NO TABLETS - ALL BOXES EMPTY! (BUZZER ON)</span>
+    <button id="bannerBtn" class="snd-need" onclick="enableFromBanner()">CLICK TO ENABLE BUZZER SOUND</button>
+  </div>
+
+  <div class="banner banner-ok" id="okBanner">
+    <span id="okText">BUZZER OFF</span>
+  </div>
+
+  <div class="card">
+    <h2>Live Data Text Summary</h2>
+    <pre id="dataText">Waiting for live data from ESP-12E...</pre>
+  </div>
+
+  <div class="card">
+    <h2>
+      <span>Live Incoming Serial Text (Uno A + Uno B)</span>
+      <button onclick="clearLogs()">Clear</button>
+    </h2>
+    <div class="logs" id="logs"></div>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js" onerror="loadFallbackMqtt()"></script>
+<script>
+const TOPIC_STATE = 'medbox/thiru_a431/state';
+const TOPIC_LOG   = 'medbox/thiru_a431/log';
+const BROKER_URL  = 'wss://broker.hivemq.com:8884/mqtt';
+
+let lastState = null;
+let audioCtx = null;
+let soundEnabled = false;
+let userMuted = false;
+let lastBeepMs = 0;
+
+function loadFallbackMqtt(){
+  const s = document.createElement('script');
+  s.src = 'https://unpkg.com/mqtt/dist/mqtt.min.js';
+  s.onload = startMqtt;
+  document.head.appendChild(s);
+}
+
+function updateSoundBtn(){
+  const btn = document.getElementById('sndBtn');
+  const bBtn = document.getElementById('bannerBtn');
+  if (soundEnabled) {
+    btn.textContent = 'Web Buzzer: ON (Click to Mute)';
+    btn.className = 'snd-on';
+    bBtn.style.display = 'none';
+  } else if (userMuted) {
+    btn.textContent = 'Web Buzzer: MUTED (Click to Unmute)';
+    btn.className = 'snd-muted';
+    bBtn.textContent = 'UNMUTE BUZZER SOUND';
+    bBtn.style.display = 'inline-block';
+  } else {
+    btn.textContent = 'Enable Buzzer Sound';
+    btn.className = 'snd-need';
+    bBtn.textContent = 'CLICK TO ENABLE BUZZER SOUND';
+    bBtn.style.display = 'inline-block';
+  }
+}
+
+function tryUnlockAudio(fromGesture){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  if (!audioCtx) audioCtx = new AC();
+  if (audioCtx.state === 'running') {
+    soundEnabled = true;
+    updateSoundBtn();
+    return;
+  }
+  if (fromGesture || audioCtx.state === 'suspended') {
+    audioCtx.resume().then(() => {
+      if (audioCtx.state === 'running' && !userMuted) {
+        soundEnabled = true;
+        updateSoundBtn();
+      }
+    }).catch(() => {});
+  }
+}
+
+tryUnlockAudio(false);
+
+function toggleSound(){
+  if (!soundEnabled) {
+    userMuted = false;
+    tryUnlockAudio(true);
+    setTimeout(() => playDoubleBeep(2200), 50);
+  } else {
+    soundEnabled = false;
+    userMuted = true;
+    updateSoundBtn();
+  }
+}
+
+function enableFromBanner(){
+  userMuted = false;
+  tryUnlockAudio(true);
+  setTimeout(() => playDoubleBeep(2200), 50);
+}
+
+function testBuzzer(){
+  userMuted = false;
+  tryUnlockAudio(true);
+  setTimeout(() => {
+    soundEnabled = true;
+    updateSoundBtn();
+    playDoubleBeep(2200);
+  }, 60);
+}
+
+['pointerdown','keydown'].forEach(evt => {
+  document.addEventListener(evt, () => {
+    if (!soundEnabled && !userMuted) tryUnlockAudio(true);
+  }, {passive:true});
+});
+
+function playTone(freq, startOffset, duration){
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  const t = audioCtx.currentTime + startOffset;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(freq, t);
+  gain.gain.setValueAtTime(0.35, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(t);
+  osc.stop(t + duration);
+}
+
+function playDoubleBeep(freq){
+  if (!soundEnabled || !audioCtx) return;
+  try {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    playTone(freq, 0, 0.16);
+    playTone(freq - 300, 0.22, 0.18);
+  } catch(e) {}
+}
+
+function clearLogs(){
+  document.getElementById('logs').innerHTML = '';
+}
+
+function appendLog(line){
+  const el = document.getElementById('logs');
+  const div = document.createElement('div');
+  div.className = 'log-line';
+  const ts = document.createElement('span');
+  ts.className = 'ts';
+  ts.textContent = '[' + new Date().toLocaleTimeString() + ']';
+  div.appendChild(ts);
+  div.appendChild(document.createTextNode(line));
+  el.appendChild(div);
+  while (el.children.length > 100) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+
+function renderState(d){
+  lastState = d;
+  document.getElementById('espState').textContent = 'ONLINE (' + (d.ip || '-') + ')';
+  document.getElementById('espState').className = 'ok';
+  document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
+
+  const noTablet = !!d.noTabletsAlarm;
+  const hwBuzzer = !!d.buzzer;
+  const buzText = d.webBuzzerText || 'BUZZER OFF';
+
+  const buzzerPill = document.getElementById('buzzerPill');
+  const alertBanner = document.getElementById('alertBanner');
+  const okBanner = document.getElementById('okBanner');
+
+  if (noTablet || hwBuzzer) {
+    alertBanner.style.display = 'flex';
+    okBanner.style.display = 'none';
+    document.getElementById('alertText').textContent = noTablet ? 'NO TABLETS - ALL BOXES EMPTY! (BUZZER ON)' : buzText;
+    buzzerPill.textContent = buzText;
+    buzzerPill.className = 'bad';
+  } else {
+    alertBanner.style.display = 'none';
+    okBanner.style.display = 'flex';
+    document.getElementById('okText').textContent = buzText;
+    buzzerPill.textContent = buzText;
+    buzzerPill.className = 'ok';
+  }
+
+  const lines = [
+    '=== SYSTEM ===',
+    'Status        : ' + (d.systemStatus || '-'),
+    'State         : ' + (d.systemState || '-'),
+    'Web Buzzer    : ' + buzText,
+    'Active Box    : ' + (d.activeBox > 0 ? 'Box ' + d.activeBox : 'None'),
+    'Last Keypad   : ' + (d.keypad || '-'),
+    'LED Status    : ' + (d.allTabletsOk ? 'GREEN ON (All Tablets Ready)' : 'RED ON (Check Tablets)'),
+    'WiFi / IP     : ' + (d.ip || '-') + ' (' + (d.rssi || 0) + ' dBm)',
+    '',
+    '=== LCD 16x2 ===',
+    'Line 1        : ' + (d.lcd1 || ''),
+    'Line 2        : ' + (d.lcd2 || ''),
+    '',
+    '=== BOXES ==='
+  ];
+
+  (d.boxes || []).forEach((b, i) => {
+    lines.push(
+      'Box ' + (i + 1) +
+      '         : Tablet=' + b.tablet +
+      ' | Door=' + b.door + ' (' + b.servoAngle + ' deg)' +
+      ' | Timer=' + (b.setSeconds > 0 ? b.setSeconds + 's' : 'Not set') +
+      ' | Countdown=' + (b.countdown > 0 ? b.countdown + 's' : '-') +
+      ' | Event=' + b.lastEvent
+    );
+  });
+
+  lines.push('');
+  lines.push('=== FINGERPRINT (R307S / UNO B) ===');
+  lines.push('Sensor        : ' + (d.fpSensor || '-'));
+  lines.push('Mode          : ' + (d.fpMode || '-'));
+  lines.push('Last Event    : ' + (d.fpLast || '-'));
+  lines.push('Finger Wait   : ' + (d.fingerWait > 0 ? d.fingerWait + ' sec' : '-'));
+
+  document.getElementById('dataText').textContent = lines.join('\n');
+}
+
+function startMqtt(){
+  if (typeof mqtt === 'undefined') return;
+  const clientId = 'web-medbox-' + Math.random().toString(16).slice(2, 10);
+  const client = mqtt.connect(BROKER_URL, { clientId, clean: true, reconnectPeriod: 2000 });
+
+  client.on('connect', () => {
+    document.getElementById('cloud').textContent = 'CONNECTED';
+    document.getElementById('cloud').className = 'ok';
+    client.subscribe([TOPIC_STATE, TOPIC_LOG]);
+  });
+
+  client.on('reconnect', () => {
+    document.getElementById('cloud').textContent = 'RECONNECTING...';
+    document.getElementById('cloud').className = 'warn';
+  });
+
+  client.on('error', () => {
+    document.getElementById('cloud').textContent = 'ERROR';
+    document.getElementById('cloud').className = 'bad';
+  });
+
+  client.on('message', (topic, payload) => {
+    const text = payload.toString();
+    if (topic === TOPIC_STATE) {
+      try {
+        renderState(JSON.parse(text));
+      } catch(e) {}
+    } else if (topic === TOPIC_LOG) {
+      appendLog(text);
+    }
+  });
+}
+
+setInterval(() => {
+  if (!lastState) return;
+  const active = !!lastState.noTabletsAlarm || !!lastState.buzzer;
+  if (active && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
+    lastBeepMs = Date.now();
+    playDoubleBeep(lastState.noTabletsAlarm ? 2200 : 1600);
+  }
+}, 300);
+
+window.addEventListener('load', () => {
+  if (typeof mqtt !== 'undefined') startMqtt();
+});
+</script>
+</body>
+</html>
