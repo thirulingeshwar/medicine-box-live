@@ -34,6 +34,7 @@
     <h1>Smart Medicine Box — Live Data</h1>
     <div class="btns">
       <button id="sndBtn" class="snd-need" onclick="toggleSound()">Enable Buzzer Sound</button>
+      <button id="notifBtn" class="snd-need" onclick="enableNotifications()">Enable Notifications</button>
       <button onclick="testClip('no_tablets')">Test No Tablets</button>
       <button onclick="testClip('box1_low')">Test Box 1 Low</button>
       <button onclick="testClip('box2_low')">Test Box 2 Low</button>
@@ -51,6 +52,7 @@
     <span class="pill">ESP-12E: <b id="espState" class="warn">Waiting...</b></span>
     <span class="pill">Last Update: <b id="lastUpdate">-</b></span>
     <span class="pill">Buzzer: <b id="buzzerPill" class="ok">BUZZER OFF</b></span>
+    <span class="pill">Notifications: <b id="notifStatus" class="warn">-</b></span>
   </div>
 
   <div class="banner banner-alert" id="alertBanner">
@@ -89,6 +91,68 @@ let soundEnabled = false;
 let userMuted = false;
 let lastBeepMs = 0;
 let voiceUnlocked = false;
+let noTabletNotifSent = false;
+let lastNoTabletNotifMs = 0;
+
+function updateNotifUi(){
+  const st = document.getElementById('notifStatus');
+  const btn = document.getElementById('notifBtn');
+  if (!('Notification' in window)) {
+    st.textContent = 'Unsupported';
+    st.className = 'warn';
+    btn.style.display = 'none';
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    st.textContent = 'ALLOWED';
+    st.className = 'ok';
+    btn.textContent = 'Notifications: ON';
+    btn.className = 'snd-on';
+  } else if (Notification.permission === 'denied') {
+    st.textContent = 'BLOCKED';
+    st.className = 'bad';
+    btn.textContent = 'Notifications Blocked';
+    btn.className = 'snd-muted';
+  } else {
+    st.textContent = 'CLICK TO ENABLE';
+    st.className = 'warn';
+    btn.textContent = 'Enable Notifications';
+    btn.className = 'snd-need';
+  }
+}
+
+function enableNotifications(){
+  if (!('Notification' in window)) return;
+  Notification.requestPermission().then(() => {
+    updateNotifUi();
+    if (Notification.permission === 'granted') {
+      try {
+        new Notification('Medicine Box Notifications Enabled', {
+          body: 'Alert will trigger on NO TABLETS | ALL BOXES EMPTY.',
+          tag: 'medbox-enabled'
+        });
+      } catch(e) {}
+    }
+  });
+}
+
+function notifyNoTablets(){
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const now = Date.now();
+  if (noTabletNotifSent && (now - lastNoTabletNotifMs < 30000)) return;
+  noTabletNotifSent = true;
+  lastNoTabletNotifMs = now;
+  try {
+    const n = new Notification('Medicine Box Alert!', {
+      body: 'NO TABLETS | ALL BOXES EMPTY (மாத்திரை இல்லை)',
+      tag: 'medbox-no-tablets',
+      renotify: true
+    });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch(e) {}
+}
+
+updateNotifUi();
 const voiceClips = {
   no_tablets: { el: document.getElementById('noTabletAudio'), lastEndedMs: 0, label: 'NO TABLETS - ALL BOXES EMPTY!', pill: 'NO TABLETS ALERT' },
   box1_low:   { el: document.getElementById('box1LowAudio'),  lastEndedMs: 0, label: 'BOX 1 TABLET LOW | CHECK TABLET', pill: 'BOX 1 TABLET LOW' },
@@ -272,6 +336,10 @@ function testClip(key){
   userMuted = false;
   tryUnlockAudio(true);
   stopAllClips(key);
+  if (key === 'no_tablets') {
+    noTabletNotifSent = false;
+    notifyNoTablets();
+  }
   const c = voiceClips[key];
   if (c && c.el) {
     c.el.muted = false;
@@ -349,14 +417,21 @@ function renderState(d){
       const cfg = voiceClips[activeVoice];
       document.getElementById('alertText').textContent = cfg.label + ' (PLAYING VOICE ALERT)';
       buzzerPill.textContent = cfg.pill;
+      if (activeVoice === 'no_tablets') {
+        notifyNoTablets();
+      } else {
+        noTabletNotifSent = false;
+      }
       if (soundEnabled) playClip(activeVoice);
     } else {
+      noTabletNotifSent = false;
       stopAllClips(null);
       document.getElementById('alertText').textContent = buzText;
       buzzerPill.textContent = buzText;
     }
     buzzerPill.className = 'bad';
   } else {
+    noTabletNotifSent = false;
     stopAllClips(null);
     alertBanner.style.display = 'none';
     okBanner.style.display = 'flex';
