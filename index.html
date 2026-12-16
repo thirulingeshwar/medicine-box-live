@@ -80,6 +80,8 @@ const TOPIC_LOG   = 'medbox/thiru_a431/log';
 const BROKER_URL  = 'wss://broker.hivemq.com:8884/mqtt';
 
 let lastState = null;
+let pendingState = null;
+let pendingLogs = [];
 let audioCtx = null;
 let soundEnabled = false;
 let userMuted = false;
@@ -90,8 +92,33 @@ const voiceClips = {
   box2_low:   { el: document.getElementById('box2LowAudio'),  lastEndedMs: 0, label: 'BOX 2 TABLET LOW | CHECK TABLET', pill: 'BOX 2 TABLET LOW' },
   box3_low:   { el: document.getElementById('box3LowAudio'),  lastEndedMs: 0, label: 'BOX 3 TABLET LOW | CHECK TABLET', pill: 'BOX 3 TABLET LOW' }
 };
+
+function isAnyVoicePlaying(){
+  return Object.values(voiceClips).some(c => c.el && !c.el.paused && !c.el.ended);
+}
+
+function flushPending(){
+  if (pendingLogs.length > 0) {
+    const logsCopy = pendingLogs;
+    pendingLogs = [];
+    logsCopy.forEach(line => appendLog(line));
+  }
+  if (pendingState) {
+    const next = pendingState;
+    pendingState = null;
+    renderState(next);
+  }
+}
+
 Object.values(voiceClips).forEach(c => {
-  if (c.el) c.el.addEventListener('ended', () => { c.lastEndedMs = Date.now(); });
+  if (c.el) {
+    c.el.addEventListener('ended', () => {
+      c.lastEndedMs = Date.now();
+      setTimeout(() => {
+        if (!isAnyVoicePlaying()) flushPending();
+      }, 50);
+    });
+  }
 });
 
 function isNoTabletsState(d){
@@ -152,11 +179,10 @@ function stopAllClips(exceptKey){
 }
 
 function playClip(key){
-  stopAllClips(key);
+  if (isAnyVoicePlaying()) return; // Wait until current sound finishes
   const c = voiceClips[key];
   if (!soundEnabled || !c || !c.el) return;
-  if (!c.el.paused && !c.el.ended) return;
-  if (Date.now() - c.lastEndedMs < 800) return;
+  if (Date.now() - c.lastEndedMs < 600) return;
   try {
     c.el.muted = false;
     c.el.currentTime = 0;
@@ -226,6 +252,7 @@ function toggleSound(){
     soundEnabled = false;
     userMuted = true;
     stopAllClips(null);
+    flushPending();
     updateSoundBtn();
   }
 }
@@ -397,45 +424,46 @@ function startMqtt(){
     const text = payload.toString();
     if (topic === TOPIC_STATE) {
       try {
-        renderState(JSON.parse(text));
+        const parsed = JSON.parse(text);
+        if (isAnyVoicePlaying()) {
+          pendingState = parsed;
+        } else {
+          renderState(parsed);
+        }
       } catch(e) {}
     } else if (topic === TOPIC_LOG) {
-      appendLog(text);
-      const upper = text.toUpperCase();
-      if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
-        if (soundEnabled) playClip('no_tablets');
-      } else if (upper.includes('BOX 2 TABLET LOW') && upper.includes('CHECK TABLET')) {
-        if (soundEnabled) playClip('box2_low');
-      } else if (upper.includes('BOX 3 TABLET LOW') && upper.includes('CHECK TABLET')) {
-        if (soundEnabled) playClip('box3_low');
-      } else if (upper.includes('IR_SENSOR_BOX_2: TABLET_PRESENT')) {
-        stopClip('box2_low');
-        stopClip('no_tablets');
-      } else if (upper.includes('IR_SENSOR_BOX_3: TABLET_PRESENT')) {
-        stopClip('box3_low');
-        stopClip('no_tablets');
-      } else if (upper.includes('ALL TABLETS OK')) {
-        stopAllClips(null);
-      } else if (upper.includes('TABLET_PRESENT')) {
-        stopClip('no_tablets');
+      if (isAnyVoicePlaying()) {
+        pendingLogs.push(text);
+      } else {
+        appendLog(text);
+        const upper = text.toUpperCase();
+        if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
+          if (soundEnabled) playClip('no_tablets');
+        } else if (upper.includes('BOX 2 TABLET LOW') && upper.includes('CHECK TABLET')) {
+          if (soundEnabled) playClip('box2_low');
+        } else if (upper.includes('BOX 3 TABLET LOW') && upper.includes('CHECK TABLET')) {
+          if (soundEnabled) playClip('box3_low');
+        }
       }
     }
   });
 }
 
 setInterval(() => {
+  if (isAnyVoicePlaying()) return;
+  if (pendingState || pendingLogs.length > 0) {
+    flushPending();
+    return;
+  }
   if (!lastState) return;
   const activeVoice = getActiveVoiceKey(lastState);
   if (activeVoice) {
     if (soundEnabled) playClip(activeVoice);
-  } else {
-    stopAllClips(null);
-    if (lastState.buzzer && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
-      lastBeepMs = Date.now();
-      playDoubleBeep(1600);
-    }
+  } else if (lastState.buzzer && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
+    lastBeepMs = Date.now();
+    playDoubleBeep(1600);
   }
-}, 400);
+}, 300);
 
 window.addEventListener('load', () => {
   if (typeof mqtt !== 'undefined') startMqtt();
