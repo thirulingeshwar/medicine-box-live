@@ -34,11 +34,13 @@
     <h1>Smart Medicine Box — Live Data</h1>
     <div class="btns">
       <button id="sndBtn" class="snd-need" onclick="toggleSound()">Enable Buzzer Sound</button>
-      <button onclick="testBuzzer()">Test Voice Alert</button>
+      <button onclick="testBuzzer()">Test No Tablets</button>
+      <button onclick="testBox3()">Test Box 3 Low</button>
     </div>
   </header>
 
   <audio id="noTabletAudio" src="no_tablets.m4a" preload="auto"></audio>
+  <audio id="box3LowAudio" src="box3_low.m4a" preload="auto"></audio>
 
   <div class="status-bar">
     <span class="pill">Cloud Link: <b id="cloud" class="warn">Connecting...</b></span>
@@ -81,10 +83,15 @@ let soundEnabled = false;
 let userMuted = false;
 let lastBeepMs = 0;
 let lastVoiceEndedMs = 0;
+let lastBox3EndedMs = 0;
 let voiceUnlocked = false;
 const noTabletAudio = document.getElementById('noTabletAudio');
+const box3LowAudio = document.getElementById('box3LowAudio');
 if (noTabletAudio) {
   noTabletAudio.addEventListener('ended', () => { lastVoiceEndedMs = Date.now(); });
+}
+if (box3LowAudio) {
+  box3LowAudio.addEventListener('ended', () => { lastBox3EndedMs = Date.now(); });
 }
 
 function isNoTabletsState(d){
@@ -94,31 +101,50 @@ function isNoTabletsState(d){
   return !!d.noTabletsAlarm || (l1.includes('NO TABLETS') && l2.includes('ALL BOXES EMPTY'));
 }
 
-function unlockVoiceElement(){
-  if (!noTabletAudio || voiceUnlocked) return;
-  try {
-    noTabletAudio.muted = true;
-    const p = noTabletAudio.play();
-    if (p && p.then) {
-      p.then(() => {
-        noTabletAudio.pause();
-        noTabletAudio.currentTime = 0;
-        noTabletAudio.muted = false;
-        voiceUnlocked = true;
-      }).catch(() => { noTabletAudio.muted = false; });
-    }
-  } catch(e) { noTabletAudio.muted = false; }
+function isBox3LowState(d){
+  if (!d) return false;
+  const l1 = (d.lcd1 || '').toUpperCase();
+  const l2 = (d.lcd2 || '').toUpperCase();
+  const box3Present = d.boxes && d.boxes[2] && d.boxes[2].tablet === 'PRESENT';
+  return !box3Present && l1.includes('BOX 3 TABLET LOW') && l2.includes('CHECK TABLET');
 }
 
-function stopVoiceAlert(){
-  if (!noTabletAudio) return;
-  if (!noTabletAudio.paused) {
-    noTabletAudio.pause();
-    noTabletAudio.currentTime = 0;
+function unlockOneAudio(el){
+  if (!el) return;
+  try {
+    el.muted = true;
+    const p = el.play();
+    if (p && p.then) {
+      p.then(() => {
+        el.pause();
+        el.currentTime = 0;
+        el.muted = false;
+      }).catch(() => { el.muted = false; });
+    }
+  } catch(e) { el.muted = false; }
+}
+
+function unlockVoiceElement(){
+  if (voiceUnlocked) return;
+  unlockOneAudio(noTabletAudio);
+  unlockOneAudio(box3LowAudio);
+  voiceUnlocked = true;
+}
+
+function stopOneAudio(el){
+  if (el && !el.paused) {
+    el.pause();
+    el.currentTime = 0;
   }
 }
 
+function stopVoiceAlert(){
+  stopOneAudio(noTabletAudio);
+  stopOneAudio(box3LowAudio);
+}
+
 function playVoiceAlert(){
+  stopOneAudio(box3LowAudio);
   if (!soundEnabled || !noTabletAudio) return;
   if (!noTabletAudio.paused && !noTabletAudio.ended) return;
   if (Date.now() - lastVoiceEndedMs < 800) return;
@@ -126,6 +152,18 @@ function playVoiceAlert(){
     noTabletAudio.muted = false;
     noTabletAudio.currentTime = 0;
     noTabletAudio.play().catch(() => {});
+  } catch(e) {}
+}
+
+function playBox3LowAlert(){
+  stopOneAudio(noTabletAudio);
+  if (!soundEnabled || !box3LowAudio) return;
+  if (!box3LowAudio.paused && !box3LowAudio.ended) return;
+  if (Date.now() - lastBox3EndedMs < 800) return;
+  try {
+    box3LowAudio.muted = false;
+    box3LowAudio.currentTime = 0;
+    box3LowAudio.play().catch(() => {});
   } catch(e) {}
 }
 
@@ -186,6 +224,7 @@ function toggleSound(){
     userMuted = false;
     tryUnlockAudio(true);
     if (isNoTabletsState(lastState)) playVoiceAlert();
+    else if (isBox3LowState(lastState)) playBox3LowAlert();
   } else {
     soundEnabled = false;
     userMuted = true;
@@ -198,15 +237,28 @@ function enableFromBanner(){
   userMuted = false;
   tryUnlockAudio(true);
   if (isNoTabletsState(lastState)) playVoiceAlert();
+  else if (isBox3LowState(lastState)) playBox3LowAlert();
 }
 
 function testBuzzer(){
   userMuted = false;
   tryUnlockAudio(true);
+  stopOneAudio(box3LowAudio);
   if (noTabletAudio) {
     noTabletAudio.muted = false;
     noTabletAudio.currentTime = 0;
     noTabletAudio.play().catch(() => {});
+  }
+}
+
+function testBox3(){
+  userMuted = false;
+  tryUnlockAudio(true);
+  stopOneAudio(noTabletAudio);
+  if (box3LowAudio) {
+    box3LowAudio.muted = false;
+    box3LowAudio.currentTime = 0;
+    box3LowAudio.play().catch(() => {});
   }
 }
 
@@ -265,6 +317,7 @@ function renderState(d){
   document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
 
   const noTablet = isNoTabletsState(d);
+  const box3Low = isBox3LowState(d);
   const hwBuzzer = !!d.buzzer;
   const buzText = d.webBuzzerText || 'BUZZER OFF';
 
@@ -272,13 +325,23 @@ function renderState(d){
   const alertBanner = document.getElementById('alertBanner');
   const okBanner = document.getElementById('okBanner');
 
-  if (noTablet || hwBuzzer) {
+  if (noTablet || box3Low || hwBuzzer) {
     alertBanner.style.display = 'flex';
     okBanner.style.display = 'none';
-    document.getElementById('alertText').textContent = noTablet ? 'NO TABLETS - ALL BOXES EMPTY! (PLAYING VOICE ALERT)' : buzText;
-    buzzerPill.textContent = buzText;
+    if (noTablet) {
+      document.getElementById('alertText').textContent = 'NO TABLETS - ALL BOXES EMPTY! (PLAYING VOICE ALERT)';
+      buzzerPill.textContent = 'NO TABLETS ALERT';
+      if (soundEnabled) playVoiceAlert();
+    } else if (box3Low) {
+      document.getElementById('alertText').textContent = 'BOX 3 TABLET LOW | CHECK TABLET (PLAYING BOX 3 VOICE ALERT)';
+      buzzerPill.textContent = 'BOX 3 TABLET LOW';
+      if (soundEnabled) playBox3LowAlert();
+    } else {
+      stopVoiceAlert();
+      document.getElementById('alertText').textContent = buzText;
+      buzzerPill.textContent = buzText;
+    }
     buzzerPill.className = 'bad';
-    if (noTablet && soundEnabled) playVoiceAlert();
   } else {
     stopVoiceAlert();
     alertBanner.style.display = 'none';
@@ -358,8 +421,12 @@ function startMqtt(){
       const upper = text.toUpperCase();
       if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
         if (soundEnabled) playVoiceAlert();
-      } else if (upper.includes('TABLET_PRESENT')) {
+      } else if (upper.includes('BOX 3 TABLET LOW') && upper.includes('CHECK TABLET')) {
+        if (soundEnabled) playBox3LowAlert();
+      } else if (upper.includes('IR_SENSOR_BOX_3: TABLET_PRESENT')) {
         stopVoiceAlert();
+      } else if (upper.includes('TABLET_PRESENT')) {
+        stopOneAudio(noTabletAudio);
       }
     }
   });
@@ -368,8 +435,11 @@ function startMqtt(){
 setInterval(() => {
   if (!lastState) return;
   const noTablet = isNoTabletsState(lastState);
+  const box3Low = isBox3LowState(lastState);
   if (noTablet) {
     if (soundEnabled) playVoiceAlert();
+  } else if (box3Low) {
+    if (soundEnabled) playBox3LowAlert();
   } else {
     stopVoiceAlert();
     if (lastState.buzzer && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
