@@ -42,6 +42,7 @@
       <button onclick="testClip('fp_save_failed')">Test FP Failed</button>
       <button onclick="testClip('finger_saved')">Test Finger Saved</button>
       <button onclick="testClip('box1_time_reached')">Test Box 1 Time</button>
+      <button onclick="testClip('unregistered_finger')">Test Wrong Finger</button>
     </div>
   </header>
 
@@ -53,6 +54,7 @@
   <audio id="fpSaveFailedAudio" src="fp_save_failed.m4a" preload="auto"></audio>
   <audio id="fingerSavedAudio" src="finger_saved.m4a" preload="auto"></audio>
   <audio id="box1TimeReachedAudio" src="box1_time_reached.m4a" preload="auto"></audio>
+  <audio id="unregisteredFingerAudio" src="unregistered_finger.m4a" preload="auto"></audio>
 
   <div class="status-bar">
     <span class="pill">Cloud Link: <b id="cloud" class="warn">Connecting...</b></span>
@@ -107,8 +109,9 @@ const voiceClips = {
   box3_low:       { el: document.getElementById('box3LowAudio'),      lastEndedMs: 0, label: 'BOX 3 TABLET LOW | CHECK TABLET', pill: 'BOX 3 TABLET LOW' },
   place_finger_1: { el: document.getElementById('placeFinger1Audio'), lastEndedMs: 0, label: 'PLACE FINGER | SCAN 1 OF 2', pill: 'PLACE FINGER (1/2)' },
   fp_save_failed:    { el: document.getElementById('fpSaveFailedAudio'),    lastEndedMs: 0, label: 'FP SAVE FAILED | TRY AGAIN (D)', pill: 'FP SAVE FAILED' },
-  finger_saved:      { el: document.getElementById('fingerSavedAudio'),     lastEndedMs: 0, label: 'FINGER SAVED!', pill: 'FINGER SAVED!' },
-  box1_time_reached: { el: document.getElementById('box1TimeReachedAudio'), lastEndedMs: 0, label: 'BOX1:TIME_REACHED — PLACE FINGER', pill: 'BOX 1 TIME REACHED' }
+  finger_saved:        { el: document.getElementById('fingerSavedAudio'),       lastEndedMs: 0, label: 'FINGER SAVED!', pill: 'FINGER SAVED!' },
+  box1_time_reached:   { el: document.getElementById('box1TimeReachedAudio'),   lastEndedMs: 0, label: 'BOX1:TIME_REACHED — PLACE FINGER', pill: 'BOX 1 TIME REACHED' },
+  unregistered_finger: { el: document.getElementById('unregisteredFingerAudio'), lastEndedMs: 0, label: 'UNREGISTERED FINGER SCANNED', pill: 'WRONG FINGER' }
 };
 
 function isAnyVoicePlaying(){
@@ -529,6 +532,8 @@ function startMqtt(){
         logClip = 'place_finger_1';
       } else if (upper.includes('BOX1:TIME_REACHED') || upper.includes('BOX2:TIME_REACHED') || upper.includes('BOX3:TIME_REACHED') || (upper.includes('MOVE TO BOX 3') && upper.includes('TIME: 1 SEC'))) {
         logClip = 'box1_time_reached';
+      } else if (upper.includes('UNREGISTERED FINGER SCANNED')) {
+        logClip = 'unregistered_finger';
       } else if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
         logClip = 'no_tablets';
       } else {
@@ -542,7 +547,7 @@ function startMqtt(){
       if (isAnyVoicePlaying()) {
         pendingLogs.push(text);
         const samePlaying = logClip && voiceClips[logClip] && voiceClips[logClip].el && !voiceClips[logClip].el.paused && !voiceClips[logClip].el.ended;
-        if (!samePlaying && (logClip === 'fp_save_failed' || logClip === 'finger_saved' || logClip === 'box1_time_reached') && !queuedTriggers.includes(logClip)) {
+        if (!samePlaying && (logClip === 'fp_save_failed' || logClip === 'finger_saved' || logClip === 'box1_time_reached' || logClip === 'unregistered_finger') && !queuedTriggers.includes(logClip)) {
           queuedTriggers.push(logClip);
         }
       } else {
