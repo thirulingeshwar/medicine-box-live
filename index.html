@@ -248,10 +248,10 @@ function isFingerSavedState(d){
 
 function isBox1TimeReachedState(d){
   if (!d) return false;
+  const l1 = (d.lcd1 || '').toUpperCase();
   const b1 = d.boxes && d.boxes[0];
-  if (!b1) return false;
-  const ev = (b1.lastEvent || '').toUpperCase();
-  return d.activeBox === 1 && (ev === 'TIME_REACHED' || (!!d.buzzer && ev === 'BUZZER_ON'));
+  const ev = b1 ? (b1.lastEvent || '').toUpperCase() : '';
+  return (d.activeBox === 1 && (ev === 'TIME_REACHED' || (!!d.buzzer && ev === 'BUZZER_ON'))) || l1.includes('BOX 1 FINGER');
 }
 
 function getActiveVoiceKey(d){
@@ -574,7 +574,7 @@ function startMqtt(){
         logClip = 'fp_save_failed';
       } else if (upper.includes('PLACE FINGER') && upper.includes('SCAN 1 OF 2')) {
         logClip = 'place_finger_1';
-      } else if (upper.includes('BOX1:TIME_REACHED')) {
+      } else if (upper.includes('BOX1:TIME_REACHED') || (upper.includes('BOX1') && upper.includes('TIME_REACHED'))) {
         logClip = 'box1_time_reached';
       } else if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
         logClip = 'no_tablets';
