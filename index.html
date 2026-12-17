@@ -246,19 +246,10 @@ function isFingerSavedState(d){
   return l1.includes('FINGER SAVED!');
 }
 
-function isBox1TimeReachedState(d){
-  if (!d) return false;
-  const l1 = (d.lcd1 || '').toUpperCase();
-  const b1 = d.boxes && d.boxes[0];
-  const ev = b1 ? (b1.lastEvent || '').toUpperCase() : '';
-  return (d.activeBox === 1 && (ev === 'TIME_REACHED' || (!!d.buzzer && ev === 'BUZZER_ON'))) || l1.includes('BOX 1 FINGER');
-}
-
 function getActiveVoiceKey(d){
   if (isFingerSavedState(d)) return 'finger_saved';
   if (isFpSaveFailedState(d)) return 'fp_save_failed';
   if (isPlaceFinger1State(d)) return 'place_finger_1';
-  if (isBox1TimeReachedState(d)) return 'box1_time_reached';
   if (isNoTabletsState(d)) return 'no_tablets';
   for (const n of [1, 2, 3]) {
     if (isBoxLowState(d, n)) return 'box' + n + '_low';
@@ -574,7 +565,7 @@ function startMqtt(){
         logClip = 'fp_save_failed';
       } else if (upper.includes('PLACE FINGER') && upper.includes('SCAN 1 OF 2')) {
         logClip = 'place_finger_1';
-      } else if (upper.includes('BOX1:TIME_REACHED') || (upper.includes('BOX1') && upper.includes('TIME_REACHED'))) {
+      } else if (upper.includes('BOX1:TIME_REACHED')) {
         logClip = 'box1_time_reached';
       } else if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
         logClip = 'no_tablets';
@@ -609,7 +600,7 @@ setInterval(() => {
   const activeVoice = getActiveVoiceKey(lastState);
   if (activeVoice) {
     if (soundEnabled) playClip(activeVoice);
-  } else if (lastState.buzzer && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
+  } else if (lastState.buzzer && lastState.activeBox !== 1 && soundEnabled && (Date.now() - lastBeepMs >= 1000)) {
     lastBeepMs = Date.now();
     playDoubleBeep(1600);
   }
