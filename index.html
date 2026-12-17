@@ -59,6 +59,7 @@
     <span class="pill">ESP-12E: <b id="espState" class="warn">Waiting...</b></span>
     <span class="pill">Last Update: <b id="lastUpdate">-</b></span>
     <span class="pill">Buzzer: <b id="buzzerPill" class="ok">BUZZER OFF</b></span>
+    <span class="pill">Sound File: <b id="soundFilePill" class="ok">None</b></span>
   </div>
 
   <div class="banner banner-alert" id="alertBanner">
@@ -137,10 +138,40 @@ function flushPending(){
   }
 }
 
+function getPlayingFileName(){
+  for (const c of Object.values(voiceClips)) {
+    if (c.el && !c.el.paused && !c.el.ended && !c.el.muted) {
+      return c.el.getAttribute('src') || 'Unknown';
+    }
+  }
+  return null;
+}
+
+function updatePlayingFileUi(){
+  const pill = document.getElementById('soundFilePill');
+  const pre = document.getElementById('dataText');
+  const file = getPlayingFileName();
+  if (pill) {
+    if (file) {
+      pill.textContent = 'Playing: ' + file;
+      pill.className = 'warn';
+    } else {
+      pill.textContent = 'None';
+      pill.className = 'ok';
+    }
+  }
+  if (pre && pre.textContent.includes('Playing Sound : ')) {
+    pre.textContent = pre.textContent.replace(/^Playing Sound : .*$/m, 'Playing Sound : ' + (file || 'None'));
+  }
+}
+
 Object.values(voiceClips).forEach(c => {
   if (c.el) {
+    c.el.addEventListener('play', updatePlayingFileUi);
+    c.el.addEventListener('pause', updatePlayingFileUi);
     c.el.addEventListener('ended', () => {
       c.lastEndedMs = Date.now();
+      updatePlayingFileUi();
       setTimeout(() => {
         if (!isAnyVoicePlaying()) flushPending();
       }, 50);
@@ -401,7 +432,8 @@ function renderState(d){
     okBanner.style.display = 'none';
     if (activeVoice) {
       const cfg = voiceClips[activeVoice];
-      document.getElementById('alertText').textContent = cfg.label + ' (PLAYING VOICE ALERT)';
+      const file = cfg.el ? cfg.el.getAttribute('src') : '';
+      document.getElementById('alertText').textContent = cfg.label + (soundEnabled ? ' (PLAYING: ' + file + ')' : ' (READY: ' + file + ')');
       buzzerPill.textContent = cfg.pill;
       if (soundEnabled) playClip(activeVoice);
     } else {
@@ -419,11 +451,15 @@ function renderState(d){
     buzzerPill.className = 'ok';
   }
 
+  const playingFile = getPlayingFileName();
+  updatePlayingFileUi();
+
   const lines = [
     '=== SYSTEM ===',
     'Status        : ' + (d.systemStatus || '-'),
     'State         : ' + (d.systemState || '-'),
     'Web Buzzer    : ' + buzText,
+    'Playing Sound : ' + (playingFile || (activeVoice && voiceClips[activeVoice].el ? voiceClips[activeVoice].el.getAttribute('src') + ' (waiting audio unlock)' : 'None')),
     'Active Box    : ' + (d.activeBox > 0 ? 'Box ' + d.activeBox : 'None'),
     'Last Keypad   : ' + (d.keypad || '-'),
     'LED Status    : ' + (d.allTabletsOk ? 'GREEN ON (All Tablets Ready)' : 'RED ON (Check Tablets)'),
