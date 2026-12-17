@@ -123,12 +123,12 @@ function flushPending(){
   }
   if (queuedTriggers.length > 0 && soundEnabled) {
     const nextKey = queuedTriggers.shift();
+    playClip(nextKey);
     if (pendingState) {
       const next = pendingState;
       pendingState = null;
       renderState(next);
     }
-    playClip(nextKey);
     return;
   }
   if (pendingState) {
@@ -207,15 +207,6 @@ function isFingerSavedState(d){
   return l1.includes('FINGER SAVED!');
 }
 
-function isBox1TimeReachedState(d){
-  if (!d || isNoTabletsState(d)) return false;
-  const l1 = (d.lcd1 || '').toUpperCase();
-  if (l1.includes('TABLET LOW')) return false;
-  if (d.systemState !== 'RUN_SEQUENCE') return false;
-  const b1 = d.boxes && d.boxes[0];
-  return !!b1 && (b1.lastEvent === 'TIME_REACHED' || (d.activeBox === 1 && !!d.buzzer && b1.lastEvent === 'BUZZER_ON'));
-}
-
 function isNoTabletsState(d){
   if (!d) return false;
   const l1 = (d.lcd1 || '').toUpperCase();
@@ -228,7 +219,6 @@ function getActiveVoiceKey(d){
   if (isFpSaveFailedState(d)) return 'fp_save_failed';
   if (isPlaceFinger1State(d)) return 'place_finger_1';
   if (isNoTabletsState(d)) return 'no_tablets';
-  if (isBox1TimeReachedState(d)) return 'box1_time_reached';
   for (const n of [1, 2, 3]) {
     if (isBoxLowState(d, n)) return 'box' + n + '_low';
   }
