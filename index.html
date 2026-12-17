@@ -42,6 +42,7 @@
       <button onclick="testClip('place_finger_1')">Test Place Finger 1</button>
       <button onclick="testClip('fp_save_failed')">Test FP Failed</button>
       <button onclick="testClip('finger_saved')">Test Finger Saved</button>
+      <button onclick="testClip('take_medicine')">Test Take Medicine</button>
     </div>
   </header>
 
@@ -52,6 +53,7 @@
   <audio id="placeFinger1Audio" src="place_finger_1.m4a" preload="auto"></audio>
   <audio id="fpSaveFailedAudio" src="fp_save_failed.m4a" preload="auto"></audio>
   <audio id="fingerSavedAudio" src="finger_saved.m4a" preload="auto"></audio>
+  <audio id="takeMedicineAudio" src="take_medicine_finger.m4a" preload="auto"></audio>
 
   <div class="status-bar">
     <span class="pill">Cloud Link: <b id="cloud" class="warn">Connecting...</b></span>
@@ -167,7 +169,8 @@ const voiceClips = {
   box3_low:       { el: document.getElementById('box3LowAudio'),      lastEndedMs: 0, label: 'BOX 3 TABLET LOW | CHECK TABLET', pill: 'BOX 3 TABLET LOW' },
   place_finger_1: { el: document.getElementById('placeFinger1Audio'), lastEndedMs: 0, label: 'PLACE FINGER | SCAN 1 OF 2', pill: 'PLACE FINGER (1/2)' },
   fp_save_failed: { el: document.getElementById('fpSaveFailedAudio'), lastEndedMs: 0, label: 'FP SAVE FAILED | TRY AGAIN (D)', pill: 'FP SAVE FAILED' },
-  finger_saved:   { el: document.getElementById('fingerSavedAudio'),  lastEndedMs: 0, label: 'FINGER SAVED!', pill: 'FINGER SAVED!' }
+  finger_saved:   { el: document.getElementById('fingerSavedAudio'),  lastEndedMs: 0, label: 'FINGER SAVED!', pill: 'FINGER SAVED!' },
+  take_medicine:  { el: document.getElementById('takeMedicineAudio'), lastEndedMs: 0, label: 'TIME REACHED — PLACE THUMB TO TAKE TABLET', pill: 'PLACE THUMB (VERIFY)' }
 };
 
 function isAnyVoicePlaying(){
@@ -243,10 +246,19 @@ function isFingerSavedState(d){
   return l1.includes('FINGER SAVED!');
 }
 
+function isTakeMedicineState(d){
+  if (!d) return false;
+  const activeEv = (d.activeBox >= 1 && d.activeBox <= 3 && d.boxes && d.boxes[d.activeBox - 1])
+    ? (d.boxes[d.activeBox - 1].lastEvent || '').toUpperCase()
+    : '';
+  return !!d.buzzer || d.fpMode === 'VERIFYING' || activeEv === 'TIME_REACHED';
+}
+
 function getActiveVoiceKey(d){
   if (isFingerSavedState(d)) return 'finger_saved';
   if (isFpSaveFailedState(d)) return 'fp_save_failed';
   if (isPlaceFinger1State(d)) return 'place_finger_1';
+  if (isTakeMedicineState(d)) return 'take_medicine';
   if (isNoTabletsState(d)) return 'no_tablets';
   for (const n of [1, 2, 3]) {
     if (isBoxLowState(d, n)) return 'box' + n + '_low';
@@ -562,6 +574,8 @@ function startMqtt(){
         logClip = 'fp_save_failed';
       } else if (upper.includes('PLACE FINGER') && upper.includes('SCAN 1 OF 2')) {
         logClip = 'place_finger_1';
+      } else if (upper.includes('BOX1:TIME_REACHED') || upper.includes('BOX2:TIME_REACHED') || upper.includes('BOX3:TIME_REACHED') || upper.includes('RECEIVED VERIFY FROM UNO A')) {
+        logClip = 'take_medicine';
       } else if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
         logClip = 'no_tablets';
       } else {
@@ -574,7 +588,7 @@ function startMqtt(){
       }
       if (isAnyVoicePlaying()) {
         pendingLogs.push(text);
-        if ((logClip === 'fp_save_failed' || logClip === 'finger_saved') && !queuedTriggers.includes(logClip)) {
+        if ((logClip === 'fp_save_failed' || logClip === 'finger_saved' || logClip === 'take_medicine') && !queuedTriggers.includes(logClip)) {
           queuedTriggers.push(logClip);
         }
       } else {
