@@ -527,7 +527,7 @@ function startMqtt(){
         logClip = 'fp_save_failed';
       } else if (upper.includes('PLACE FINGER') && upper.includes('SCAN 1 OF 2')) {
         logClip = 'place_finger_1';
-      } else if (upper.includes('BOX1:TIME_REACHED') || upper.includes('BOX2:TIME_REACHED') || upper.includes('BOX3:TIME_REACHED')) {
+      } else if (upper.includes('BOX1:TIME_REACHED') || upper.includes('BOX2:TIME_REACHED') || upper.includes('BOX3:TIME_REACHED') || (upper.includes('MOVE TO BOX 3') && upper.includes('TIME: 1 SEC'))) {
         logClip = 'box1_time_reached';
       } else if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
         logClip = 'no_tablets';
@@ -541,7 +541,8 @@ function startMqtt(){
       }
       if (isAnyVoicePlaying()) {
         pendingLogs.push(text);
-        if ((logClip === 'fp_save_failed' || logClip === 'finger_saved' || logClip === 'box1_time_reached') && !queuedTriggers.includes(logClip)) {
+        const samePlaying = logClip && voiceClips[logClip] && voiceClips[logClip].el && !voiceClips[logClip].el.paused && !voiceClips[logClip].el.ended;
+        if (!samePlaying && (logClip === 'fp_save_failed' || logClip === 'finger_saved' || logClip === 'box1_time_reached') && !queuedTriggers.includes(logClip)) {
           queuedTriggers.push(logClip);
         }
       } else {
