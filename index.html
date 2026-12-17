@@ -34,37 +34,31 @@
     <h1>Smart Medicine Box — Live Data</h1>
     <div class="btns">
       <button id="sndBtn" class="snd-need" onclick="toggleSound()">Enable Buzzer Sound</button>
-      <button id="notifBtn" class="snd-need" onclick="enableNotifications()">Enable Notifications</button>
-      <button onclick="testClip('no_tablets')">Test No Tablets</button>
       <button onclick="testClip('box1_low')">Test Box 1 Low</button>
       <button onclick="testClip('box2_low')">Test Box 2 Low</button>
       <button onclick="testClip('box3_low')">Test Box 3 Low</button>
       <button onclick="testClip('place_finger_1')">Test Place Finger 1</button>
       <button onclick="testClip('fp_save_failed')">Test FP Failed</button>
       <button onclick="testClip('finger_saved')">Test Finger Saved</button>
-      <button onclick="testClip('box1_time_reached')">Test Box 1 Time</button>
     </div>
   </header>
 
-  <audio id="noTabletAudio" src="no_tablets.m4a" preload="auto"></audio>
   <audio id="box1LowAudio" src="box1_low.m4a" preload="auto"></audio>
   <audio id="box2LowAudio" src="box2_low.m4a" preload="auto"></audio>
   <audio id="box3LowAudio" src="box3_low.m4a" preload="auto"></audio>
   <audio id="placeFinger1Audio" src="place_finger_1.m4a" preload="auto"></audio>
   <audio id="fpSaveFailedAudio" src="fp_save_failed.m4a" preload="auto"></audio>
   <audio id="fingerSavedAudio" src="finger_saved.m4a" preload="auto"></audio>
-  <audio id="box1TimeReachedAudio" src="box1_time_reached.m4a" preload="auto"></audio>
 
   <div class="status-bar">
     <span class="pill">Cloud Link: <b id="cloud" class="warn">Connecting...</b></span>
     <span class="pill">ESP-12E: <b id="espState" class="warn">Waiting...</b></span>
     <span class="pill">Last Update: <b id="lastUpdate">-</b></span>
     <span class="pill">Buzzer: <b id="buzzerPill" class="ok">BUZZER OFF</b></span>
-    <span class="pill">Notifications: <b id="notifStatus" class="warn">-</b></span>
   </div>
 
   <div class="banner banner-alert" id="alertBanner">
-    <span id="alertText">NO TABLETS - ALL BOXES EMPTY! (BUZZER ON)</span>
+    <span id="alertText">ALERT! (BUZZER ON)</span>
     <button id="bannerBtn" class="snd-need" onclick="enableFromBanner()">CLICK TO ENABLE BUZZER SOUND</button>
   </div>
 
@@ -100,77 +94,14 @@ let soundEnabled = false;
 let userMuted = false;
 let lastBeepMs = 0;
 let voiceUnlocked = false;
-let noTabletNotifSent = false;
-let lastNoTabletNotifMs = 0;
 
-function updateNotifUi(){
-  const st = document.getElementById('notifStatus');
-  const btn = document.getElementById('notifBtn');
-  if (!('Notification' in window)) {
-    st.textContent = 'Unsupported';
-    st.className = 'warn';
-    btn.style.display = 'none';
-    return;
-  }
-  if (Notification.permission === 'granted') {
-    st.textContent = 'ALLOWED';
-    st.className = 'ok';
-    btn.textContent = 'Notifications: ON';
-    btn.className = 'snd-on';
-  } else if (Notification.permission === 'denied') {
-    st.textContent = 'BLOCKED';
-    st.className = 'bad';
-    btn.textContent = 'Notifications Blocked';
-    btn.className = 'snd-muted';
-  } else {
-    st.textContent = 'CLICK TO ENABLE';
-    st.className = 'warn';
-    btn.textContent = 'Enable Notifications';
-    btn.className = 'snd-need';
-  }
-}
-
-function enableNotifications(){
-  if (!('Notification' in window)) return;
-  Notification.requestPermission().then(() => {
-    updateNotifUi();
-    if (Notification.permission === 'granted') {
-      try {
-        new Notification('Medicine Box Notifications Enabled', {
-          body: 'Alert will trigger on NO TABLETS | ALL BOXES EMPTY.',
-          tag: 'medbox-enabled'
-        });
-      } catch(e) {}
-    }
-  });
-}
-
-function notifyNoTablets(){
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const now = Date.now();
-  if (noTabletNotifSent && (now - lastNoTabletNotifMs < 30000)) return;
-  noTabletNotifSent = true;
-  lastNoTabletNotifMs = now;
-  try {
-    const n = new Notification('Medicine Box Alert!', {
-      body: 'NO TABLETS | ALL BOXES EMPTY (மாத்திரை இல்லை)',
-      tag: 'medbox-no-tablets',
-      renotify: true
-    });
-    n.onclick = () => { window.focus(); n.close(); };
-  } catch(e) {}
-}
-
-updateNotifUi();
 const voiceClips = {
-  no_tablets:     { el: document.getElementById('noTabletAudio'),     lastEndedMs: 0, label: 'NO TABLETS - ALL BOXES EMPTY!', pill: 'NO TABLETS ALERT' },
   box1_low:       { el: document.getElementById('box1LowAudio'),      lastEndedMs: 0, label: 'BOX 1 TABLET LOW | CHECK TABLET', pill: 'BOX 1 TABLET LOW' },
   box2_low:       { el: document.getElementById('box2LowAudio'),      lastEndedMs: 0, label: 'BOX 2 TABLET LOW | CHECK TABLET', pill: 'BOX 2 TABLET LOW' },
   box3_low:       { el: document.getElementById('box3LowAudio'),      lastEndedMs: 0, label: 'BOX 3 TABLET LOW | CHECK TABLET', pill: 'BOX 3 TABLET LOW' },
   place_finger_1: { el: document.getElementById('placeFinger1Audio'), lastEndedMs: 0, label: 'PLACE FINGER | SCAN 1 OF 2', pill: 'PLACE FINGER (1/2)' },
-  fp_save_failed:    { el: document.getElementById('fpSaveFailedAudio'),    lastEndedMs: 0, label: 'FP SAVE FAILED | TRY AGAIN (D)', pill: 'FP SAVE FAILED' },
-  finger_saved:      { el: document.getElementById('fingerSavedAudio'),     lastEndedMs: 0, label: 'FINGER SAVED!', pill: 'FINGER SAVED!' },
-  box1_time_reached: { el: document.getElementById('box1TimeReachedAudio'), lastEndedMs: 0, label: 'BOX1:TIME_REACHED', pill: 'BOX 1 TIME REACHED' }
+  fp_save_failed: { el: document.getElementById('fpSaveFailedAudio'), lastEndedMs: 0, label: 'FP SAVE FAILED | TRY AGAIN (D)', pill: 'FP SAVE FAILED' },
+  finger_saved:   { el: document.getElementById('fingerSavedAudio'),  lastEndedMs: 0, label: 'FINGER SAVED!', pill: 'FINGER SAVED!' }
 };
 
 function isAnyVoicePlaying(){
@@ -211,13 +142,6 @@ Object.values(voiceClips).forEach(c => {
   }
 });
 
-function isNoTabletsState(d){
-  if (!d) return false;
-  const l1 = (d.lcd1 || '').toUpperCase();
-  const l2 = (d.lcd2 || '').toUpperCase();
-  return !!d.noTabletsAlarm || (l1.includes('NO TABLETS') && l2.includes('ALL BOXES EMPTY'));
-}
-
 function isBoxLowState(d, boxNum){
   if (!d) return false;
   const l1 = (d.lcd1 || '').toUpperCase();
@@ -246,16 +170,10 @@ function isFingerSavedState(d){
   return l1.includes('FINGER SAVED!');
 }
 
-function isBox1TimeReachedState(d){
-  return !!(d && d.boxes && d.boxes[0] && d.boxes[0].lastEvent === 'TIME_REACHED');
-}
-
 function getActiveVoiceKey(d){
-  if (isBox1TimeReachedState(d)) return 'box1_time_reached';
   if (isFingerSavedState(d)) return 'finger_saved';
   if (isFpSaveFailedState(d)) return 'fp_save_failed';
   if (isPlaceFinger1State(d)) return 'place_finger_1';
-  if (isNoTabletsState(d)) return 'no_tablets';
   for (const n of [1, 2, 3]) {
     if (isBoxLowState(d, n)) return 'box' + n + '_low';
   }
@@ -387,10 +305,6 @@ function testClip(key){
   userMuted = false;
   tryUnlockAudio(true);
   stopAllClips(key);
-  if (key === 'no_tablets') {
-    noTabletNotifSent = false;
-    notifyNoTablets();
-  }
   const c = voiceClips[key];
   if (c && c.el) {
     c.el.muted = false;
@@ -468,21 +382,14 @@ function renderState(d){
       const cfg = voiceClips[activeVoice];
       document.getElementById('alertText').textContent = cfg.label + ' (PLAYING VOICE ALERT)';
       buzzerPill.textContent = cfg.pill;
-      if (activeVoice === 'no_tablets') {
-        notifyNoTablets();
-      } else {
-        noTabletNotifSent = false;
-      }
       if (soundEnabled) playClip(activeVoice);
     } else {
-      noTabletNotifSent = false;
       stopAllClips(null);
       document.getElementById('alertText').textContent = buzText;
       buzzerPill.textContent = buzText;
     }
     buzzerPill.className = 'bad';
   } else {
-    noTabletNotifSent = false;
     stopAllClips(null);
     alertBanner.style.display = 'none';
     okBanner.style.display = 'flex';
@@ -564,16 +471,12 @@ function startMqtt(){
     } else if (topic === TOPIC_LOG) {
       const upper = text.toUpperCase();
       let logClip = null;
-      if (upper.includes('BOX1:TIME_REACHED')) {
-        logClip = 'box1_time_reached';
-      } else if (upper.includes('FINGER SAVED!')) {
+      if (upper.includes('FINGER SAVED!')) {
         logClip = 'finger_saved';
       } else if (upper.includes('FP SAVE FAILED') && upper.includes('TRY AGAIN (D)')) {
         logClip = 'fp_save_failed';
       } else if (upper.includes('PLACE FINGER') && upper.includes('SCAN 1 OF 2')) {
         logClip = 'place_finger_1';
-      } else if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
-        logClip = 'no_tablets';
       } else {
         for (const n of [1, 2, 3]) {
           if (upper.includes('BOX ' + n + ' TABLET LOW') && upper.includes('CHECK TABLET')) {
@@ -584,7 +487,7 @@ function startMqtt(){
       }
       if (isAnyVoicePlaying()) {
         pendingLogs.push(text);
-        if ((logClip === 'fp_save_failed' || logClip === 'finger_saved' || logClip === 'box1_time_reached') && !queuedTriggers.includes(logClip)) {
+        if ((logClip === 'fp_save_failed' || logClip === 'finger_saved') && !queuedTriggers.includes(logClip)) {
           queuedTriggers.push(logClip);
         }
       } else {
