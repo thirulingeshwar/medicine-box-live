@@ -39,6 +39,7 @@
       <button onclick="testClip('box1_low')">Test Box 1 Low</button>
       <button onclick="testClip('box2_low')">Test Box 2 Low</button>
       <button onclick="testClip('box3_low')">Test Box 3 Low</button>
+      <button onclick="testClip('place_finger_1')">Test Place Finger 1</button>
     </div>
   </header>
 
@@ -46,6 +47,7 @@
   <audio id="box1LowAudio" src="box1_low.m4a" preload="auto"></audio>
   <audio id="box2LowAudio" src="box2_low.m4a" preload="auto"></audio>
   <audio id="box3LowAudio" src="box3_low.m4a" preload="auto"></audio>
+  <audio id="placeFinger1Audio" src="place_finger_1.m4a" preload="auto"></audio>
 
   <div class="status-bar">
     <span class="pill">Cloud Link: <b id="cloud" class="warn">Connecting...</b></span>
@@ -154,10 +156,11 @@ function notifyNoTablets(){
 
 updateNotifUi();
 const voiceClips = {
-  no_tablets: { el: document.getElementById('noTabletAudio'), lastEndedMs: 0, label: 'NO TABLETS - ALL BOXES EMPTY!', pill: 'NO TABLETS ALERT' },
-  box1_low:   { el: document.getElementById('box1LowAudio'),  lastEndedMs: 0, label: 'BOX 1 TABLET LOW | CHECK TABLET', pill: 'BOX 1 TABLET LOW' },
-  box2_low:   { el: document.getElementById('box2LowAudio'),  lastEndedMs: 0, label: 'BOX 2 TABLET LOW | CHECK TABLET', pill: 'BOX 2 TABLET LOW' },
-  box3_low:   { el: document.getElementById('box3LowAudio'),  lastEndedMs: 0, label: 'BOX 3 TABLET LOW | CHECK TABLET', pill: 'BOX 3 TABLET LOW' }
+  no_tablets:     { el: document.getElementById('noTabletAudio'),     lastEndedMs: 0, label: 'NO TABLETS - ALL BOXES EMPTY!', pill: 'NO TABLETS ALERT' },
+  box1_low:       { el: document.getElementById('box1LowAudio'),      lastEndedMs: 0, label: 'BOX 1 TABLET LOW | CHECK TABLET', pill: 'BOX 1 TABLET LOW' },
+  box2_low:       { el: document.getElementById('box2LowAudio'),      lastEndedMs: 0, label: 'BOX 2 TABLET LOW | CHECK TABLET', pill: 'BOX 2 TABLET LOW' },
+  box3_low:       { el: document.getElementById('box3LowAudio'),      lastEndedMs: 0, label: 'BOX 3 TABLET LOW | CHECK TABLET', pill: 'BOX 3 TABLET LOW' },
+  place_finger_1: { el: document.getElementById('placeFinger1Audio'), lastEndedMs: 0, label: 'PLACE FINGER | SCAN 1 OF 2', pill: 'PLACE FINGER (1/2)' }
 };
 
 function isAnyVoicePlaying(){
@@ -203,7 +206,15 @@ function isBoxLowState(d, boxNum){
   return !boxPresent && l1.includes('BOX ' + boxNum + ' TABLET LOW') && l2.includes('CHECK TABLET');
 }
 
+function isPlaceFinger1State(d){
+  if (!d) return false;
+  const l1 = (d.lcd1 || '').toUpperCase();
+  const l2 = (d.lcd2 || '').toUpperCase();
+  return l1.includes('PLACE FINGER') && l2.includes('SCAN 1 OF 2');
+}
+
 function getActiveVoiceKey(d){
+  if (isPlaceFinger1State(d)) return 'place_finger_1';
   if (isNoTabletsState(d)) return 'no_tablets';
   for (const n of [1, 2, 3]) {
     if (isBoxLowState(d, n)) return 'box' + n + '_low';
@@ -516,7 +527,9 @@ function startMqtt(){
       } else {
         appendLog(text);
         const upper = text.toUpperCase();
-        if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
+        if (upper.includes('PLACE FINGER') && upper.includes('SCAN 1 OF 2')) {
+          if (soundEnabled) playClip('place_finger_1');
+        } else if (upper.includes('NO TABLETS') && upper.includes('ALL BOXES EMPTY')) {
           if (soundEnabled) playClip('no_tablets');
         } else {
           for (const n of [1, 2, 3]) {
